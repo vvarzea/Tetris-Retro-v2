@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tetris Retro – Professora Vanda Várzea</title>
+
+<style>
+body{
+  margin:0;
+  font-family:"Poppins",sans-serif;
+  background:#0b1020;
+  display:flex;
+  justify-content:center;
+  padding:16px;
+}
+.retro-shell{
+  max-width:1100px;
+  width:100%;
+  background:#111827;
+  border-radius:18px;
+  padding:18px 20px;
+  box-shadow:
+    0 0 0 4px #020617,
+    0 0 0 8px #0f172a,
+    0 12px 30px rgba(0,0,0,0.8);
+}
+#titulo{
+  text-align:center;
+  font-size:30px;
+  font-weight:900;
+  color:#e5e7eb;
+}
+#prof,#descricao{
+  text-align:center;
+  color:#9ca3af;
+  margin-bottom:10px;
+}
+#game-wrapper{
+  display:flex;
+  gap:22px;
+  justify-content:center;
+  align-items:flex-start;
+  flex-wrap:wrap;
+}
+.game-frame{
+  padding:10px;
+  border-radius:14px;
+  background:radial-gradient(circle at top,#1e293b,#020617 70%);
+}
+#tetris{
+  background:#020617;
+  border-radius:8px;
+  touch-action:none;
+  user-select:none;
+  display:block;
+}
+#side-panel{
+  width:320px;
+  background:#020617;
+  border-radius:14px;
+  padding:12px;
+  color:#e5e7eb;
+}
+.retro-btn{
+  width:100%;
+  padding:10px;
+  margin-bottom:8px;
+  border-radius:8px;
+  font-weight:800;
+  cursor:pointer;
+  border:none;
+}
+.start{background:#22c55e}
+.pause{background:#38bdf8}
+.reset{background:#f97316}
+.sound{background:#a855f7}
+.ghost{background:#64748b}
+
+.info-box{
+  background:#0b1120;
+  border-radius:8px;
+  padding:10px;
+  margin-top:10px;
+  border:1px solid #1f2937;
+}
+hr{
+  border:none;
+  border-top:1px solid #1f2937;
+  margin:10px 0;
+}
+#next{
+  background:#020617;
+  border-radius:10px;
+  border:1px solid #1f2937;
+}
+.hint{
+  margin-top:10px;
+  font-size:12.5px;
+  color:#9ca3af;
+  line-height:1.35;
+}
+</style>
+</head>
+
+<body>
+<div class="retro-shell">
+
+  <div id="titulo">TETRIS RETRO</div>
+  <div id="prof">Professora: <strong>Vanda Várzea</strong></div>
+  <div id="descricao">
+    Toque no ecrã • topo roda • lados movem • centro desce • duplo toque = queda direta
+    <br>Teclado: ← → ↑ ↓ e Espaço
+  </div>
+
+  <div id="game-wrapper">
+
+    <div class="game-frame">
+      <canvas id="tetris"></canvas>
+    </div>
+
+    <div id="side-panel">
+      <button id="startBtn" class="retro-btn start">▶ COMEÇAR</button>
+      <button id="pauseBtn" class="retro-btn pause">⏸ PAUSA</button>
+      <button id="soundBtn" class="retro-btn sound">🔊 SOM LIGADO</button>
+      <button id="ghostBtn" class="retro-btn ghost">👻 SOMBRA: LIGADA</button>
+      <button id="resetBtn" class="retro-btn reset">⟳ REINICIAR</button>
+
+      <div class="info-box">
+        <p style="margin:0 0 8px 0;">🔮 Próxima peça</p>
+        <canvas id="next" width="140" height="140"></canvas>
+
+        <hr>
+
+        <p style="margin:0 0 6px 0;">⭐ Pontos: <strong><span id="score">0</span></strong></p>
+        <p style="margin:0 0 6px 0;">🧩 Nível: <strong><span id="level">1</span></strong></p>
+        <p style="margin:0;">➡️ Próximo nível: <strong><span id="nextLevel">600</span></strong></p>
+
+        <hr>
+
+        <p style="margin:0;">🏆 Recorde: <strong><span id="bestScore">0</span></strong></p>
+
+        <div class="hint">
+          <strong>Toque:</strong> topo roda • esquerda/direita move • centro desce • duplo toque cai<br>
+          <strong>Teclas:</strong> ← → mover • ↑ rodar • ↓ descer • espaço = queda direta
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+/* ===== REFERÊNCIAS ===== */
+const canvas = document.getElementById("tetris");
+const ctx = canvas.getContext("2d");
+const nextCanvas = document.getElementById("next");
+const nextCtx = nextCanvas.getContext("2d");
+
+const scoreEl = document.getElementById("score");
+const levelEl = document.getElementById("level");
+const nextLevelEl = document.getElementById("nextLevel");
+const bestScoreEl = document.getElementById("bestScore");
+
+const startBtn = document.getElementById("startBtn");
+const pauseBtn = document.getElementById("pauseBtn");
+const resetBtn = document.getElementById("resetBtn");
+const soundBtn = document.getElementById("soundBtn");
+const ghostBtn = document.getElementById("ghostBtn");
+
+/* ===== SOM (suave) ===== */
+let soundOn = true;
+let audioCtx = null;
+
+function ensureAudio(){
+  if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+  if(audioCtx.state === "suspended") audioCtx.resume();
+}
+function beep(freq, dur, gain=0.05){
+  if(!soundOn || !audioCtx) return;
+  const t0 = audioCtx.currentTime;
+  const t1 = t0 + dur/1000;
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type="square";
+  o.frequency.setValueAtTime(freq, t0);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(gain, t0+0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t1);
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start(t0); o.stop(t1);
+}
+
+/* ===== RECORDES ===== */
+const LS_BEST = "tetris_best_score_v3";
+let bestScore = Number(localStorage.getItem(LS_BEST)) || 0;
+bestScoreEl.textContent = bestScore;
+
+/* ===== JOGO ===== */
+const COLS=12, ROWS=22, SIZE=28;
+canvas.width = COLS*SIZE;
+canvas.height = ROWS*SIZE;
+
+const POINTS_LEVEL = 600;
+
+const COLORS={
+ I:"#22d3ee",J:"#3b82f6",L:"#f97316",O:"#eab308",
+ S:"#22c55e",T:"#a855f7",Z:"#ef4444",
+ U:"#f59e0b",P:"#f43f5e",I3:"#60a5fa"
+};
+const SHAPES={
+ I:[[1,1,1,1]],
+ J:[[1,0,0],[1,1,1]],
+ L:[[0,0,1],[1,1,1]],
+ O:[[1,1],[1,1]],
+ S:[[0,1,1],[1,1,0]],
+ T:[[0,1,0],[1,1,1]],
+ Z:[[1,1,0],[0,1,1]],
+ U:[[1,0,1],[1,1,1]],
+ P:[[0,1,0],[1,1,1],[0,1,0]],
+ I3:[[1,1,1]]
+};
+const KEYS = Object.keys(SHAPES);
+
+let board, piece, nextPiece;
+let running=false, paused=false;
+let score=0, level=1;
+let dropInterval=720, lastTime=0;
+let showGhost = true;
+
+function newBoard(){
+  return Array.from({length:ROWS},()=>Array(COLS).fill(null));
+}
+function newPiece(){
+  const k = KEYS[Math.floor(Math.random()*KEYS.length)];
+  const sh = SHAPES[k].map(r=>[...r]);
+  return {x:Math.floor((COLS-sh[0].length)/2), y:-1, shape:sh, color:COLORS[k]};
+}
+function valid(px,py,sh=piece.shape){
+  for(let y=0;y<sh.length;y++){
+    for(let x=0;x<sh[y].length;x++){
+      if(!sh[y][x]) continue;
+      const nx = piece.x + x + px;
+      const ny = piece.y + y + py;
+      if(nx<0 || nx>=COLS || ny>=ROWS) return false;
+      if(ny>=0 && board[ny][nx]) return false;
+    }
+  }
+  return true;
+}
+function rotate(){
+  const ns = piece.shape[0].map((_,i)=>piece.shape.map(r=>r[i]).reverse());
+  // wall kick simples
+  const kicks=[0,-1,1,-2,2];
+  for(const k of kicks){
+    const oldX = piece.x;
+    piece.x = oldX + k;
+    if(valid(0,0,ns)){
+      piece.shape = ns;
+      beep(880,50,0.04);
+      return;
+    }
+    piece.x = oldX;
+  }
+}
+function merge(){
+  piece.shape.forEach((r,y)=>r.forEach((v,x)=>{
+    if(v && piece.y+y>=0) board[piece.y+y][piece.x+x]=piece.color;
+  }));
+}
+function clearLines(){
+  let rem=0;
+  board = board.filter(r=>{
+    if(r.every(c=>c)){ rem++; return false; }
+    return true;
+  });
+  while(board.length<ROWS) board.unshift(Array(COLS).fill(null));
+
+  if(rem){
+    // bónus por múltiplas linhas
+    const bonus=[0,120,300,520,800];
+    score += bonus[Math.min(rem,4)] + rem*40;
+    beep(780,70,0.05);
+
+    const nl = Math.floor(score/POINTS_LEVEL)+1;
+    if(nl>level){
+      level=nl;
+      dropInterval = Math.max(120, 720 - (level-1)*55);
+      beep(1046,120,0.06);
+    }
+  }
+}
+
+function hardDrop(){
+  while(valid(0,1)) piece.y++;
+  drop(true);
+}
+
+function drop(fromHard=false){
+  if(valid(0,1)) piece.y++;
+  else{
+    merge();
+    beep(220,50,0.03);
+    clearLines();
+    piece = nextPiece;
+    nextPiece = newPiece();
+    if(!valid(0,0)){
+      running=false;
+      // recorde
+      if(score>bestScore){
+        bestScore=score;
+        localStorage.setItem(LS_BEST, bestScore);
+        bestScoreEl.textContent = bestScore;
+      }
+    }
+  }
+  if(fromHard) score += 10;
+}
+
+function ghostY(){
+  let y = piece.y;
+  while(valid(0, y - piece.y + 1)) y++;
+  return y;
+}
+
+function drawBlock(x,y,c,a=1){
+  ctx.globalAlpha=a;
+  ctx.fillStyle=c;
+  ctx.fillRect(x*SIZE,y*SIZE,SIZE,SIZE);
+  ctx.strokeStyle="rgba(255,255,255,0.15)";
+  ctx.strokeRect(x*SIZE,y*SIZE,SIZE,SIZE);
+  ctx.globalAlpha=1;
+}
+
+function drawNext(){
+  nextCtx.clearRect(0,0,nextCanvas.width,nextCanvas.height);
+  const cell=24;
+  const sh = nextPiece.shape;
+  const w = sh[0].length*cell;
+  const h = sh.length*cell;
+  const ox = Math.floor((nextCanvas.width - w)/2);
+  const oy = Math.floor((nextCanvas.height - h)/2);
+
+  sh.forEach((r,y)=>r.forEach((v,x)=>{
+    if(!v) return;
+    nextCtx.fillStyle = nextPiece.color;
+    nextCtx.fillRect(ox+x*cell, oy+y*cell, cell, cell);
+    nextCtx.strokeStyle="rgba(255,255,255,0.18)";
+    nextCtx.strokeRect(ox+x*cell, oy+y*cell, cell, cell);
+  }));
+}
+
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  board.forEach((r,y)=>r.forEach((c,x)=>c && drawBlock(x,y,c)));
+
+  if(showGhost){
+    const gy = ghostY();
+    piece.shape.forEach((r,y)=>r.forEach((v,x)=>{
+      if(v && gy+y>=0) drawBlock(piece.x+x, gy+y, "#ffffff", 0.12);
+    }));
+  }
+
+  piece.shape.forEach((r,y)=>r.forEach((v,x)=>{
+    if(v && piece.y+y>=0) drawBlock(piece.x+x, piece.y+y, piece.color);
+  }));
+
+  drawNext();
+
+  scoreEl.textContent = score;
+  levelEl.textContent = level;
+  nextLevelEl.textContent = Math.max(0, (level*POINTS_LEVEL)-score);
+}
+
+function loop(t){
+  if(!running || paused) return;
+  if(!lastTime) lastTime=t;
+  if(t-lastTime>dropInterval){
+    drop();
+    lastTime=t;
+  }
+  draw();
+  requestAnimationFrame(loop);
+}
+
+/* ===== TOQUE NO ECRÃ ===== */
+let lastTap=0;
+canvas.addEventListener("pointerdown",(e)=>{
+  if(!running || paused) return;
+  ensureAudio();
+  e.preventDefault();
+
+  const now=performance.now();
+  const isDouble = (now-lastTap)<280;
+  lastTap=now;
+
+  const r=canvas.getBoundingClientRect();
+  const rx=(e.clientX-r.left)/r.width;
+  const ry=(e.clientY-r.top)/r.height;
+
+  if(isDouble){
+    hardDrop();
+    draw();
+    return;
+  }
+
+  if(ry<0.25){
+    rotate();
+  } else if(rx<0.33){
+    if(valid(-1,0)){ piece.x--; beep(880,40,0.04); }
+  } else if(rx>0.66){
+    if(valid(1,0)){ piece.x++; beep(880,40,0.04); }
+  } else {
+    drop();
+  }
+
+  draw();
+},{passive:false});
+
+/* ✅ ===== TECLADO (FALTAVA!) ===== */
+window.addEventListener("keydown",(e)=>{
+  const keys = ["ArrowLeft","ArrowRight","ArrowDown","ArrowUp"," "];
+  if(keys.includes(e.key)) e.preventDefault(); // evita scroll
+
+  if(!running || paused) return;
+  ensureAudio();
+
+  if(e.key==="ArrowLeft" && valid(-1,0)){ piece.x--; beep(880,40,0.04); }
+  else if(e.key==="ArrowRight" && valid(1,0)){ piece.x++; beep(880,40,0.04); }
+  else if(e.key==="ArrowDown" && valid(0,1)){ piece.y++; beep(660,30,0.03); }
+  else if(e.key==="ArrowUp"){ rotate(); }
+  else if(e.key===" "){ hardDrop(); }
+
+  draw();
+});
+
+/* ===== BOTÕES ===== */
+function startGame(){
+  ensureAudio();
+  board=newBoard();
+  piece=newPiece();
+  nextPiece=newPiece();
+  score=0; level=1;
+  dropInterval=720; lastTime=0;
+  running=true; paused=false;
+  draw();
+  requestAnimationFrame(loop);
+}
+
+startBtn.onclick = startGame;
+resetBtn.onclick = startGame;
+
+pauseBtn.onclick=()=>{
+  paused=!paused;
+  if(!paused && running) requestAnimationFrame(loop);
+};
+
+soundBtn.onclick=()=>{
+  soundOn=!soundOn;
+  soundBtn.textContent = soundOn ? "🔊 SOM LIGADO" : "🔇 SOM DESLIGADO";
+};
+
+ghostBtn.onclick=()=>{
+  showGhost=!showGhost;
+  ghostBtn.textContent = showGhost ? "👻 SOMBRA: LIGADA" : "👻 SOMBRA: DESLIGADA";
+  draw();
+};
+</script>
+
+</body>
+</html>
